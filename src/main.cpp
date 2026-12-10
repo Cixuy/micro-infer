@@ -213,8 +213,15 @@ int main(int argc, char** argv) {
 
     // 逐层耗时落 CSV：同一台机器前后跑两次 diff，就能看出哪一层变慢了。
     // 控制台表格是给人看的，CSV 是给脚本比的 —— 性能回归靠肉眼看表格不可靠。
+    bool csvFailed = false;
     if (!csvPath.empty()) {
         FILE* f = fopen(csvPath.c_str(), "w");
+        if (!f) {
+            // 以前这里静默跳过：目录不存在/无权限时既不报错也不退非零，
+            // CI 里只能靠"文件不见了"发现，容易误判成导出成功。
+            fprintf(stderr, "error: 无法写入 CSV \"%s\"（目录不存在或无写权限）\n", csvPath.c_str());
+            csvFailed = true;
+        }
         if (f) {
             fprintf(f, "layer,output,ms\n");
             fprintf(f, "conv1 3x3 s1 p1,%dx%dx%d,%.3f\n", c1.h, c1.w, c1.c, tConv1);
@@ -249,5 +256,6 @@ int main(int argc, char** argv) {
         fprintf(stderr, "error: 优化前后输出不一致（max abs diff = %.3e），融合实现有问题\n", maxDiff);
         return 1;
     }
+    if (csvFailed) return 2;
     return 0;
 }

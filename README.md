@@ -82,6 +82,9 @@ total                                 19.416
 python tools/diff_csv.py out/before.csv out/after.csv
 ```
 
+`--csv` 写不进去（目录不存在、无写权限）时不再静默跳过，会打
+`error: 无法写入 CSV ...` 并以 2 退出 —— 否则 CI 只能靠「文件名找不到」发现导出失败。
+
 ```
 layer                     before     after     delta        %
 -------------------------------------------------------------
