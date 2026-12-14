@@ -17,16 +17,25 @@ static Tensor randTensor(int n, int h, int w, int c, float scale) {
     return t;
 }
 
-static void dump(const char* path, const Tensor& t, const std::vector<int>& shape) {
+// 返回 false 表示没写成：以前 fopen 失败直接 return，控制台照样打"已导出 dump_*.bin"，
+// 8 个文件一个都没有也退 0，拿去做 numpy 对拍才发现文件不存在。
+static bool dump(const char* path, const Tensor& t, const std::vector<int>& shape) {
     FILE* f = fopen(path, "wb");
-    if (!f) return;
+    if (!f) {
+        fprintf(stderr, "error: 无法写入 %s（目录不可写或磁盘已满）\n", path);
+        return false;
+    }
     int nd = (int)shape.size();
     fwrite(&nd, sizeof(int), 1, f);
     for (int i = 0; i < nd; ++i) fwrite(&shape[i], sizeof(int), 1, f);
     int cnt = (int)t.data.size();
     fwrite(&cnt, sizeof(int), 1, f);
     fwrite(t.data.data(), sizeof(float), t.data.size(), f);
-    fclose(f);
+    if (fclose(f) != 0) {
+        fprintf(stderr, "error: 写入 %s 时出错（磁盘已满？）\n", path);
+        return false;
+    }
+    return true;
 }
 
 int main(int argc, char** argv) {
@@ -240,15 +249,21 @@ int main(int argc, char** argv) {
     }
 
     if (doDump) {
-        dump("dump_input.bin", input, {N, IN, IN, IC});
-        dump("dump_w1.bin", w1, {OC1, 3, 3, IC});
-        dump("dump_b1.bin", b1, {OC1});
-        dump("dump_w2.bin", w2, {OC2, 3, 3, OC1});
-        dump("dump_b2.bin", b2, {OC2});
-        dump("dump_w3.bin", w3, {CLS, 1, 1, OC2});
-        dump("dump_b3.bin", b3, {CLS});
-        dump("dump_out.bin", out, {N, CLS});
-        printf("\n已导出张量到 dump_*.bin，供 python 参考实现对拍\n");
+        bool allOk = true;
+        allOk &= dump("dump_input.bin", input, {N, IN, IN, IC});
+        allOk &= dump("dump_w1.bin", w1, {OC1, 3, 3, IC});
+        allOk &= dump("dump_b1.bin", b1, {OC1});
+        allOk &= dump("dump_w2.bin", w2, {OC2, 3, 3, OC1});
+        allOk &= dump("dump_b2.bin", b2, {OC2});
+        allOk &= dump("dump_w3.bin", w3, {CLS, 1, 1, OC2});
+        allOk &= dump("dump_b3.bin", b3, {CLS});
+        allOk &= dump("dump_out.bin", out, {N, CLS});
+        if (allOk) {
+            printf("\n已导出张量到 dump_*.bin，供 python 参考实现对拍\n");
+        } else {
+            fprintf(stderr, "error: 部分 dump 文件未写出，对照用的张量不完整\n");
+            return 2;
+        }
     }
     // 融合实现算错时以前也只打印一行"不一致"然后退 0，CI 里看不出来。
     // 现在把它变成可门禁的退码：max abs diff 超阈值就以 1 退出。
